@@ -5,39 +5,111 @@
     <title>WebSocket Test</title>
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        body { font-family: sans-serif; margin: 20px; }
+        .section { margin-bottom: 20px; padding: 15px; border: 1px solid #ddd; }
+        input, button { margin: 5px; padding: 8px; }
+        #messages { border: 1px solid #ccc; padding: 10px; height: 200px; overflow-y: scroll; }
+        .message { margin: 5px 0; }
+        .log { color: #666; font-size: 12px; }
+    </style>
 </head>
 <body>
-<h1>WebSocket テスト</h1>
+<h1>LINE Clone - WebSocket テスト</h1>
 
-<div>
+<!-- 1. ユーザー作成 -->
+<div class="section">
+    <h3>1. ユーザー作成</h3>
+    <input type="text" id="username" placeholder="ユーザー名">
+    <input type="email" id="email" placeholder="メールアドレス">
+    <button onclick="createUser()">作成</button>
+    <div id="userResult" class="log"></div>
+</div>
+
+<!-- 2. ルーム作成 -->
+<div class="section">
+    <h3>2. ルーム作成（1対1）</h3>
+    <input type="text" id="currentUserId" placeholder="自分のユーザーID">
+    <input type="text" id="otherUserId" placeholder="相手のユーザーID">
+    <button onclick="createRoom()">ルーム作成</button>
+    <div id="roomResult" class="log"></div>
+</div>
+
+<!-- 3. WebSocket接続 -->
+<div class="section">
+    <h3>3. WebSocket接続</h3>
+    <input type="text" id="connectUserId" placeholder="ユーザーID">
+    <input type="text" id="roomId" placeholder="ルームID">
     <button onclick="connect()">接続</button>
     <button onclick="disconnect()">切断</button>
     <span id="status">未接続</span>
 </div>
 
-<div style="margin-top: 20px;">
-    <input type="text" id="message" placeholder="メッセージを入力">
+<!-- 4. メッセージ送信 -->
+<div class="section">
+    <h3>4. メッセージ送信</h3>
+    <input type="text" id="message" placeholder="メッセージを入力" style="width: 300px;">
     <button onclick="sendMessage()">送信</button>
 </div>
 
-<div style="margin-top: 20px;">
-    <h3>受信メッセージ:</h3>
-    <div id="messages" style="border: 1px solid #ccc; padding: 10px; height: 200px; overflow-y: scroll;"></div>
+<!-- 受信メッセージ -->
+<div class="section">
+    <h3>受信メッセージ</h3>
+    <div id="messages"></div>
 </div>
 
 <script>
     let stompClient = null;
+    let currentRoomId = null;
+    let currentUserId = null;
 
+    // 1. ユーザー作成
+    async function createUser() {
+        const username = document.getElementById('username').value;
+        const email = document.getElementById('email').value;
+
+        const res = await fetch('/api/users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, email, password: 'test1234' })
+        });
+        const data = await res.json();
+        document.getElementById('userResult').innerText =
+            `作成成功: ID = ${data.id}`;
+    }
+
+    // 2. ルーム作成
+    async function createRoom() {
+        const currentUserId = document.getElementById('currentUserId').value;
+        const otherUserId = document.getElementById('otherUserId').value;
+
+        const res = await fetch('/api/rooms', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-User-Id': currentUserId
+            },
+            body: JSON.stringify({ memberId: otherUserId })
+        });
+        const data = await res.json();
+        document.getElementById('roomResult').innerText =
+            `作成成功: RoomID = ${data.id}`;
+    }
+
+    // 3. WebSocket接続
     function connect() {
+        currentUserId = document.getElementById('connectUserId').value;
+        currentRoomId = document.getElementById('roomId').value;
+
         const socket = new SockJS('/ws');
         stompClient = Stomp.over(socket);
 
         stompClient.connect({}, function(frame) {
             document.getElementById('status').innerText = '接続済み ✓';
-            console.log('Connected: ' + frame);
 
-            stompClient.subscribe('/topic/messages', function(message) {
-                showMessage(message.body);
+            // ルームを購読
+            stompClient.subscribe('/topic/rooms/' + currentRoomId, function(message) {
+                showMessage(JSON.parse(message.body));
             });
         }, function(error) {
             document.getElementById('status').innerText = 'エラー: ' + error;
@@ -51,15 +123,20 @@
         document.getElementById('status').innerText = '切断済み';
     }
 
+    // 4. メッセージ送信
     function sendMessage() {
         const message = document.getElementById('message').value;
-        stompClient.send('/app/chat', {}, message);
+        stompClient.send('/app/chat/' + currentRoomId,
+            { 'X-User-Id': currentUserId },
+            JSON.stringify({ content: message })
+        );
         document.getElementById('message').value = '';
     }
 
-    function showMessage(message) {
+    // メッセージ表示
+    function showMessage(msg) {
         const div = document.getElementById('messages');
-        div.innerHTML += '<p>' + message + '</p>';
+        div.innerHTML += `<div class="message"><strong>${msg.senderName}:</strong> ${msg.content}</div>`;
         div.scrollTop = div.scrollHeight;
     }
 </script>
