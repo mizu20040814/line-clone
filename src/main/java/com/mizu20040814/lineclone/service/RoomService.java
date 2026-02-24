@@ -36,6 +36,22 @@ public class RoomService {
 
     }
 
+    @Transactional
+    public Room createGroupRoom(String name,User creator,List<User> members){
+        Room newRoom = new Room();
+        newRoom.setType(RoomType.GROUP);
+        newRoom.setName(name);
+        Room savedRoom = roomRepository.save(newRoom);
+
+        addMember(savedRoom,creator);
+
+        for(User member:members){
+            addMember(savedRoom,member);
+        }
+
+        return savedRoom;
+    }
+
     private void addMember(Room room,User user){
 
         RoomMember member = new RoomMember();

@@ -12,6 +12,7 @@ import org.springframework.messaging.handler.annotation.*;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
+import java.security.Principal;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,25 +28,21 @@ public class ChatController {
     @MessageMapping("/chat/{roomId}")
     public void sendMessage(
             @DestinationVariable UUID roomId,
-            @Payload Map<String,String> payload,
-            @Header("X-User-Id") String userIdHeader /* 仮実装 TODO: 後で実装する */
-            ){
-        UUID userId = UUID.fromString(userIdHeader);
+            @Payload Map<String, String> payload,
+            Principal principal  // JWT認証から取得
+    ) {
+        UUID userId = UUID.fromString(principal.getName());
         String content = payload.get("content");
 
-        /* ルームとユーザー取得 */
         Room room = roomService.findById(roomId)
                 .orElseThrow(() -> new RuntimeException("Room not found"));
         User sender = userService.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
-        /* Save message */
-        Message message = messageService.saveMessage(room,sender,content);
+        Message message = messageService.saveMessage(room, sender, content);
 
-        /* Send message for subscribers */
         MessageResponse response = MessageResponse.from(message);
-        messagingTemplate.convertAndSend("/topic/rooms/" + roomId,response);
-
+        messagingTemplate.convertAndSend("/topic/rooms/" + roomId, response);
     }
 
 }

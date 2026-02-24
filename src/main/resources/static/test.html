@@ -2,52 +2,75 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>WebSocket Test</title>
+    <title>WebSocket Test (JWT)</title>
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
     <style>
         body { font-family: sans-serif; margin: 20px; }
-        .section { margin-bottom: 20px; padding: 15px; border: 1px solid #ddd; }
+        .section { margin-bottom: 20px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; }
         input, button { margin: 5px; padding: 8px; }
         #messages { border: 1px solid #ccc; padding: 10px; height: 200px; overflow-y: scroll; }
-        .message { margin: 5px 0; }
-        .log { color: #666; font-size: 12px; }
+        .message { margin: 5px 0; padding: 5px; background: #f0f0f0; border-radius: 4px; }
+        .log { color: #666; font-size: 12px; margin-top: 5px; }
+        .success { color: green; }
+        .error { color: red; }
     </style>
 </head>
 <body>
-<h1>LINE Clone - WebSocket テスト</h1>
+<h1>LINE Clone - JWT認証テスト</h1>
 
-<!-- 1. ユーザー作成 -->
+<!-- 1. ユーザー登録 -->
 <div class="section">
-    <h3>1. ユーザー作成</h3>
-    <input type="text" id="username" placeholder="ユーザー名">
-    <input type="email" id="email" placeholder="メールアドレス">
-    <button onclick="createUser()">作成</button>
-    <div id="userResult" class="log"></div>
+    <h3>1. ユーザー登録</h3>
+    <input type="text" id="regUsername" placeholder="ユーザー名">
+    <input type="email" id="regEmail" placeholder="メールアドレス">
+    <input type="password" id="regPassword" placeholder="パスワード">
+    <button onclick="register()">登録</button>
+    <div id="registerResult" class="log"></div>
 </div>
 
-<!-- 2. ルーム作成 -->
+<!-- 2. ログイン -->
 <div class="section">
-    <h3>2. ルーム作成（1対1）</h3>
-    <input type="text" id="currentUserId" placeholder="自分のユーザーID">
-    <input type="text" id="otherUserId" placeholder="相手のユーザーID">
+    <h3>2. ログイン</h3>
+    <input type="email" id="loginEmail" placeholder="メールアドレス">
+    <input type="password" id="loginPassword" placeholder="パスワード">
+    <button onclick="login()">ログイン</button>
+    <div id="loginResult" class="log"></div>
+</div>
+
+<!-- 3. ルーム作成 -->
+<div class="section">
+    <h3>3. ルーム作成</h3>
+    <div>
+        <label>
+            <input type="radio" name="roomType" value="DIRECT" checked onchange="toggleRoomType()"> 1対1
+        </label>
+        <label>
+            <input type="radio" name="roomType" value="GROUP" onchange="toggleRoomType()"> グループ
+        </label>
+    </div>
+    <div id="groupNameInput" style="display:none; margin-top:10px;">
+        <input type="text" id="groupName" placeholder="グループ名">
+    </div>
+    <div style="margin-top:10px;">
+        <input type="text" id="memberIds" placeholder="メンバーID（カンマ区切り）" style="width:300px;">
+    </div>
     <button onclick="createRoom()">ルーム作成</button>
     <div id="roomResult" class="log"></div>
 </div>
 
-<!-- 3. WebSocket接続 -->
+<!-- 4. WebSocket接続 -->
 <div class="section">
-    <h3>3. WebSocket接続</h3>
-    <input type="text" id="connectUserId" placeholder="ユーザーID">
+    <h3>4. WebSocket接続</h3>
     <input type="text" id="roomId" placeholder="ルームID">
     <button onclick="connect()">接続</button>
     <button onclick="disconnect()">切断</button>
     <span id="status">未接続</span>
 </div>
 
-<!-- 4. メッセージ送信 -->
+<!-- 5. メッセージ送信 -->
 <div class="section">
-    <h3>4. メッセージ送信</h3>
+    <h3>5. メッセージ送信</h3>
     <input type="text" id="message" placeholder="メッセージを入力" style="width: 300px;">
     <button onclick="sendMessage()">送信</button>
 </div>
@@ -60,60 +83,114 @@
 
 <script>
     let stompClient = null;
+    let accessToken = null;
     let currentRoomId = null;
-    let currentUserId = null;
 
-    // 1. ユーザー作成
-    async function createUser() {
-        const username = document.getElementById('username').value;
-        const email = document.getElementById('email').value;
+    // 1. ユーザー登録
+    async function register() {
+        const username = document.getElementById('regUsername').value;
+        const email = document.getElementById('regEmail').value;
+        const password = document.getElementById('regPassword').value;
 
-        const res = await fetch('/api/users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, email, password: 'test1234' })
-        });
-        const data = await res.json();
-        document.getElementById('userResult').innerText =
-            `作成成功: ID = ${data.id}`;
+        try {
+            const res = await fetch('/api/auth/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, email, password })
+            });
+            const data = await res.json();
+            document.getElementById('registerResult').innerHTML =
+                `<span class="success">登録成功: ID = ${data.id}</span>`;
+        } catch (e) {
+            document.getElementById('registerResult').innerHTML =
+                `<span class="error">エラー: ${e.message}</span>`;
+        }
     }
 
-    // 2. ルーム作成
+    // 2. ログイン
+    async function login() {
+        const email = document.getElementById('loginEmail').value;
+        const password = document.getElementById('loginPassword').value;
+
+        try {
+            const res = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password })
+            });
+            const data = await res.json();
+            accessToken = data.accessToken;
+            document.getElementById('loginResult').innerHTML =
+                `<span class="success">ログイン成功！トークン取得済み</span>`;
+        } catch (e) {
+            document.getElementById('loginResult').innerHTML =
+                `<span class="error">エラー: ${e.message}</span>`;
+        }
+    }
+
+    // 3. ルーム作成
+    function toggleRoomType() {
+        const isGroup = document.querySelector('input[name="roomType"]:checked').value === 'GROUP';
+        document.getElementById('groupNameInput').style.display = isGroup ? 'block' : 'none';
+    }
+
     async function createRoom() {
-        const currentUserId = document.getElementById('currentUserId').value;
-        const otherUserId = document.getElementById('otherUserId').value;
+        if (!accessToken) {
+            alert('先にログインしてください');
+            return;
+        }
 
-        const res = await fetch('/api/rooms', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-User-Id': currentUserId
-            },
-            body: JSON.stringify({ memberId: otherUserId })
-        });
-        const data = await res.json();
-        document.getElementById('roomResult').innerText =
-            `作成成功: RoomID = ${data.id}`;
+        const type = document.querySelector('input[name="roomType"]:checked').value;
+        const memberIdsStr = document.getElementById('memberIds').value;
+        const memberIds = memberIdsStr.split(',').map(id => id.trim()).filter(id => id);
+
+        const body = { type, memberIds };
+        if (type === 'GROUP') {
+            body.name = document.getElementById('groupName').value;
+        }
+
+        try {
+            const res = await fetch('/api/rooms', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + accessToken
+                },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            document.getElementById('roomResult').innerHTML =
+                `<span class="success">ルーム作成成功: RoomID = ${data.id}</span>`;
+        } catch (e) {
+            document.getElementById('roomResult').innerHTML =
+                `<span class="error">エラー: ${e.message}</span>`;
+        }
     }
 
-    // 3. WebSocket接続
+    // 4. WebSocket接続
     function connect() {
-        currentUserId = document.getElementById('connectUserId').value;
+        if (!accessToken) {
+            alert('先にログインしてください');
+            return;
+        }
         currentRoomId = document.getElementById('roomId').value;
 
         const socket = new SockJS('/ws');
         stompClient = Stomp.over(socket);
 
-        stompClient.connect({}, function(frame) {
-            document.getElementById('status').innerText = '接続済み ✓';
+        stompClient.connect(
+            { 'Authorization': 'Bearer ' + accessToken },
+            function(frame) {
+                document.getElementById('status').innerText = '接続済み ✓';
 
-            // ルームを購読
-            stompClient.subscribe('/topic/rooms/' + currentRoomId, function(message) {
-                showMessage(JSON.parse(message.body));
-            });
-        }, function(error) {
-            document.getElementById('status').innerText = 'エラー: ' + error;
-        });
+                stompClient.subscribe('/topic/rooms/' + currentRoomId, function(message) {
+                    showMessage(JSON.parse(message.body));
+                });
+            },
+            function(error) {
+                document.getElementById('status').innerText = 'エラー: ' + error;
+            }
+        );
     }
 
     function disconnect() {
@@ -123,13 +200,14 @@
         document.getElementById('status').innerText = '切断済み';
     }
 
-    // 4. メッセージ送信
+    // 5. メッセージ送信
     function sendMessage() {
+        if (!stompClient || !currentRoomId) {
+            alert('先に接続してください');
+            return;
+        }
         const message = document.getElementById('message').value;
-        stompClient.send('/app/chat/' + currentRoomId,
-            { 'X-User-Id': currentUserId },
-            JSON.stringify({ content: message })
-        );
+        stompClient.send('/app/chat/' + currentRoomId, {}, JSON.stringify({ content: message }));
         document.getElementById('message').value = '';
     }
 
