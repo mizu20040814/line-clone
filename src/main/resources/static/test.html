@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>WebSocket Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+</head>
+<body>
+<h1>WebSocket テスト</h1>
+
+<div>
+    <button onclick="connect()">接続</button>
+    <button onclick="disconnect()">切断</button>
+    <span id="status">未接続</span>
+</div>
+
+<div style="margin-top: 20px;">
+    <input type="text" id="message" placeholder="メッセージを入力">
+    <button onclick="sendMessage()">送信</button>
+</div>
+
+<div style="margin-top: 20px;">
+    <h3>受信メッセージ:</h3>
+    <div id="messages" style="border: 1px solid #ccc; padding: 10px; height: 200px; overflow-y: scroll;"></div>
+</div>
+
+<script>
+    let stompClient = null;
+
+    function connect() {
+        const socket = new SockJS('/ws');
+        stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function(frame) {
+            document.getElementById('status').innerText = '接続済み ✓';
+            console.log('Connected: ' + frame);
+
+            stompClient.subscribe('/topic/messages', function(message) {
+                showMessage(message.body);
+            });
+        }, function(error) {
+            document.getElementById('status').innerText = 'エラー: ' + error;
+        });
+    }
+
+    function disconnect() {
+        if (stompClient !== null) {
+            stompClient.disconnect();
+        }
+        document.getElementById('status').innerText = '切断済み';
+    }
+
+    function sendMessage() {
+        const message = document.getElementById('message').value;
+        stompClient.send('/app/chat', {}, message);
+        document.getElementById('message').value = '';
+    }
+
+    function showMessage(message) {
+        const div = document.getElementById('messages');
+        div.innerHTML += '<p>' + message + '</p>';
+        div.scrollTop = div.scrollHeight;
+    }
+</script>
+</body>
+</html>
